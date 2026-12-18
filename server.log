@@ -1,0 +1,18 @@
+INFO:     Started server process [5180]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:56835 - "GET /health HTTP/1.1" 200 OK
+Loading weights:   0%|          | 0/770 [00:00<?, ?it/s]Loading weights:  21%|██▏       | 165/770 [00:00<00:00, 1631.82it/s]Loading weights:  61%|██████    | 466/770 [00:00<00:00, 2435.09it/s]Loading weights: 100%|██████████| 770/770 [00:00<00:00, 2789.74it/s]
+INFO:     127.0.0.1:56837 - "POST /analyze HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50953 - "GET /documents/2cebbbfb59eb3378/pages/1/overlay.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50955 - "POST /analyze HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50891 - "GET /documents/87cac307b7cae78d/pages/1/overlay.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50893 - "POST /analyze HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54431 - "GET /documents/2280e4957822844b/pages/1/overlay.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54433 - "POST /analyze HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54435 - "GET /documents/73ca6acce11ddfd4/pages/1/overlay.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54437 - "POST /analyze HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54439 - "GET /documents/2345fb3e2aeb4e31/pages/1/overlay.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54441 - "POST /analyze HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54443 - "GET /documents/2c65ec4332087de0/pages/1/overlay.png HTTP/1.1" 200 OK

@@ -1,0 +1,1064 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Layout Inspector</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/katex/katex.min.css">
+<script src="/static/katex/katex.min.js"></script>
+<script type="module">
+  import { MathfieldElement } from '/static/mathlive/mathlive.min.mjs';
+  MathfieldElement.fontsDirectory = '/static/mathlive/fonts';
+  MathfieldElement.soundsDirectory = null;
+  window.dispatchEvent(new Event('mathlive-ready'));
+</script>
+<style>
+  :root { --bg:#f6f7f9; --panel:#fff; --line:#dfe3e8; --ink:#1d2430; --mute:#6b7685; --accent:#2f6fed; --hl:#ffd600; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; color:var(--ink); background:var(--bg); height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; gap:12px; align-items:center; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 8px 0 0; }
+  button, .btn { font:inherit; border:1px solid var(--line); background:#fff; border-radius:6px; padding:5px 12px; cursor:pointer; color:var(--ink); }
+  button:hover, .btn:hover { border-color:var(--accent); }
+  button:disabled { opacity:.4; cursor:default; }
+  #exportpdf { background:var(--accent); color:#fff; border-color:var(--accent); }
+  #exportpdf:disabled { opacity:.45; }
+  .btn.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  input[type=file] { display:none; }
+  .grow { flex:1; }
+  .meta { color:var(--mute); }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .seg button { border:0; border-radius:0; background:#fff; }
+  .seg button.on { background:var(--accent); color:#fff; }
+  main { flex:1; display:grid; grid-template-columns: 210px 1fr 400px; min-height:0; }
+  aside, section { overflow:auto; min-height:0; }
+  #filters { background:var(--panel); border-right:1px solid var(--line); padding:12px; }
+  h2.s { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:14px 0 6px; }
+  #filters h2.s:first-child { margin-top:0; }
+  .lab { display:flex; align-items:center; gap:8px; padding:3px 0; cursor:pointer; user-select:none; }
+  .sw { width:12px; height:12px; border-radius:3px; flex:none; }
+  .lab .n { margin-left:auto; color:var(--mute); font-variant-numeric: tabular-nums; }
+  #stage { padding:16px; text-align:center; }
+  #wrap { position:relative; display:inline-block; box-shadow:0 1px 8px rgba(0,0,0,.15); background:#fff; text-align:left; vertical-align:top; }
+  #wrap img { display:block; width:100%; height:auto; }
+  #wrap svg { position:absolute; inset:0; width:100%; height:100%; }
+  svg rect { cursor:pointer; vector-effect: non-scaling-stroke; }
+
+  /* ----- edit layer ----- */
+  #editlayer { position:absolute; left:0; top:0; transform-origin:0 0; display:none; }
+  #editlayer > .item { position:absolute; white-space:pre; width:max-content; overflow-wrap:break-word; transform-origin:0 0; border-radius:2px; text-rendering:geometricPrecision; font-kerning:normal; }
+  #editlayer > .item.wrapped, #editlayer > .item.wrapped .ed { white-space:pre-wrap; }
+  #editlayer > .item.wrapped .ed { display:inline; }   /* an inline-block would drop below the baseline marker */
+  /* margin guides (like a ruler): dashed lines + triangle markers; the right one can be dragged */
+  .guide { position:absolute; pointer-events:none; z-index:3; }
+  .guide.v { width:0; border-left:1.5px dashed rgba(47,111,237,.7); }
+  .guide.h { left:0; right:0; height:0; border-top:1.5px dashed rgba(47,111,237,.45); }
+  .guide.v::before { content:''; position:absolute; top:0; left:-9px; border-left:9px solid transparent; border-right:9px solid transparent; border-top:14px solid rgba(47,111,237,.45); }
+  .guide.v.r::before { display:none; }
+  .guide .grip { position:absolute; top:0; left:-13px; width:0; height:0; border-left:13px solid transparent; border-right:13px solid transparent; border-top:20px solid rgba(47,111,237,.95); pointer-events:auto; cursor:ew-resize; }
+  .guide .grip:hover { border-top-color:#e0a800; }
+  #editlayer.noguides .guide { display:none; }
+  #editlayer > .item:hover { outline:1px dashed rgba(47,111,237,.7); }
+  #editlayer > .item:focus-within { outline:1.5px solid var(--accent); background:rgba(47,111,237,.07); }
+  #editlayer .ed { display:inline-block; min-width:.5em; outline:none; cursor:text; white-space:pre; }
+  #editlayer .bl { display:inline-block; width:0; height:0; }
+  #editlayer.hl > .item { outline:1px dashed rgba(47,111,237,.45); background:rgba(47,111,237,.05); }
+  #editlayer.markedit > .item.edited { background:rgba(255,200,0,.28); }
+  /* formula chip: always shown rendered, never as code */
+  .mchip { display:inline-block; cursor:pointer; border-radius:3px; vertical-align:baseline; }
+  .mchip .katex { font-size:1em; letter-spacing:normal; }
+  .mchip:hover { outline:1px dashed rgba(47,111,237,.8); }
+  .mchip.active { background:rgba(255,214,0,.62); outline:1.5px solid #e0a800; box-shadow:0 0 0 2px rgba(255,214,0,.35); }
+  .mchip.empty { min-width:.8em; min-height:1em; border:1px dashed #9aa3af; }
+
+  #side { background:var(--panel); border-left:1px solid var(--line); display:flex; flex-direction:column; }
+  #side h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); padding:12px 14px 0; margin:0 0 6px; }
+  #list { overflow:auto; flex:1; }
+  .blk { padding:8px 14px; border-top:1px solid var(--line); cursor:pointer; border-left:4px solid transparent; }
+  .blk:hover { background:#f3f6fd; }
+  .blk.sel { background:#eaf0ff; }
+  .blk .top { display:flex; gap:8px; align-items:center; font-size:12px; color:var(--mute); }
+  .tag { color:#fff; border-radius:4px; padding:0 6px; font-size:12px; }
+  .blk .txt { margin-top:4px; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; white-space:pre-wrap; word-break:break-word; }
+  .blk.sel .txt { -webkit-line-clamp:unset; }
+  .blk .txt.empty { color:var(--mute); font-style:italic; }
+
+  #editPanel { padding:14px; overflow:auto; flex:1; }
+  #editPanel p { margin:0 0 10px; }
+  #editPanel .stat { display:grid; grid-template-columns:1fr auto; gap:4px 12px; margin:8px 0 12px; }
+  #editPanel .stat b { font-variant-numeric: tabular-nums; }
+  #editPanel ul { padding-left:18px; margin:6px 0 0; color:var(--mute); font-size:13px; }
+  #editPanel h3 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:16px 0 6px; }
+  #mf { display:block; width:100%; font-size:28px; min-height:64px; padding:8px 10px; border:1.5px solid var(--line); border-radius:8px; background:#fff; }
+  #mf.live { border-color:#e0a800; background:#fffdf0; box-shadow:0 0 0 3px rgba(255,214,0,.3); }
+  /* MathLive switches to a dark palette when the OS/browser is in dark mode; this page is light, so pin the colours */
+  #mf { color:#1d2430; color-scheme:light;
+        --caret-color:#d18a00;
+        --selection-color:#1d2430; --selection-background-color:#ffe08a;
+        --highlight-text:rgba(255,200,0,.28);
+        --contains-highlight-background-color:#fff1bf; --contains-highlight-color:#d18a00;
+        --smart-fence-color:#6b7685; --smart-fence-opacity:.75;
+        --placeholder-color:#c98600; --placeholder-opacity:.8;
+        --latex-color:#8a5a00; --composition-background-color:#fff1c2; --composition-text-color:#1d2430; }
+  #mf::part(menu-toggle), #mf::part(virtual-keyboard-toggle) { display:none; }
+  #mathbar .grp { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:6px; }
+  #mathbar .mb { min-width:34px; height:34px; padding:0 6px; display:inline-flex; align-items:center; justify-content:center; font-size:15px; }
+  #mathbar .mb:hover { background:#eef3ff; }
+  #mathbar.off { opacity:.45; }
+
+  #drop { margin:auto; text-align:center; color:var(--mute); padding:60px 20px; border:2px dashed var(--line); border-radius:12px; background:var(--panel); }
+  #drop.over { border-color:var(--accent); color:var(--accent); }
+  #err { color:#b3261e; padding:6px 16px; background:#fdecea; display:none; }
+  #spin { display:none; color:var(--accent); font-size:12px; }
+  #spin::before { content:""; display:inline-block; width:10px; height:10px; margin-right:6px; vertical-align:-1px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:sp .8s linear infinite; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  #side-actions { padding:8px 14px; display:flex; gap:8px; border-top:1px solid var(--line); flex-wrap:wrap; }
+  input[type=range] { width:100%; }
+  .row { display:flex; align-items:center; gap:8px; padding:3px 0; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } #filters,#side { border:0; max-height:40vh; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Layout Inspector</h1>
+  <label class="btn primary">Pilih PDF<input id="file" type="file" accept="application/pdf"></label>
+  <div class="seg" id="modeseg"><button id="m-inspect" class="on">Inspect</button><button id="m-edit">Edit teks</button></div>
+  <span id="spin">Model layout dimuat di latar belakang…</span>
+  <span class="grow"></span>
+  <button id="exportpdf" class="primary" disabled title="Simpan PDF dengan semua perubahan">Ekspor PDF</button>
+  <span style="width:12px"></span>
+  <button id="zout" title="Perkecil">−</button><span class="meta" id="zlabel">100%</span><button id="zin" title="Perbesar">+</button>
+  <span style="width:12px"></span>
+  <button id="prev" disabled>◀</button>
+  <span class="meta" id="pageinfo">–</span>
+  <button id="next" disabled>▶</button>
+</header>
+<div id="err"></div>
+<main>
+  <aside id="filters">
+    <div id="inspectFilters">
+      <h2 class="s">Confidence min <span id="confv">0.00</span></h2>
+      <input id="conf" type="range" min="0" max="1" step="0.05" value="0">
+      <h2 class="s">Label</h2>
+      <div id="labels" class="meta">Belum ada dokumen</div>
+    </div>
+    <div id="editOpts" style="display:none">
+      <h2 class="s">Bandingkan</h2>
+      <button id="holdorig" style="width:100%">Tahan: lihat PDF asli</button>
+      <h2 class="s">Tampilan</h2>
+      <label class="row"><input type="checkbox" id="hl"> Sorot semua teks yang bisa diedit</label>
+      <label class="row"><input type="checkbox" id="markedit"> Tandai teks yang sudah diubah</label>
+      <label class="row"><input type="checkbox" id="showguides" checked> Tampilkan garis margin</label>
+      <h2 class="s">Margin</h2>
+      <label class="row"><input type="checkbox" id="wrapon" checked> Teks turun ke baris bawah saat melewati margin</label>
+      <p class="meta" style="font-size:12px;margin:4px 0 0">Seret segitiga biru di garis margin kanan untuk mengubah batasnya.</p>
+    </div>
+  </aside>
+  <section id="stage">
+    <div id="drop">Seret PDF ke sini, atau klik “Pilih PDF”.<br>Mode <b>Inspect</b>: lihat blok layout. Mode <b>Edit teks</b>: klik teks atau rumus di halaman untuk mengubahnya.</div>
+    <div id="wrap" style="display:none"><img id="img" alt="page"><svg id="svg" preserveAspectRatio="none"></svg><div id="editlayer"></div></div>
+  </section>
+  <aside id="side">
+    <div id="inspectPanel" style="display:flex;flex-direction:column;min-height:0;flex:1">
+      <h2>Blok di halaman ini <span id="count" class="meta"></span></h2>
+      <div id="list"></div>
+      <div id="side-actions">
+        <button id="copyjson" disabled>Salin JSON halaman</button>
+        <button id="dljson" disabled>Unduh JSON dokumen</button>
+      </div>
+    </div>
+    <div id="editPanel" style="display:none">
+      <p><b>Edit teks.</b> Klik teks di halaman lalu ketik. Pakai <b>Ekspor PDF</b> di atas untuk menyimpan hasilnya; file asli tidak diubah.</p>
+      <div class="stat">
+        <span>Teks &amp; rumus yang bisa diedit</span><b id="st-edit">–</b>
+        <span>Terkunci</span><b id="st-lock">–</b>
+        <span>Sudah kamu ubah</span><b id="st-chg">0</b>
+      </div>
+      <button id="resetpage">Kembalikan halaman ini</button>
+      <p class="meta" id="editstatus" style="margin-top:10px"></p>
+
+      <h3>Rumus</h3>
+      <math-field id="mf" read-only></math-field>
+      <p class="meta" id="mfhint" style="font-size:13px;margin-top:6px">Klik sebuah rumus di halaman (disorot kuning) untuk mengeditnya di sini. Atau letakkan kursor di teks lalu tekan tombol di bawah untuk menyisipkan rumus baru.</p>
+      <div id="mathbar" class="off"></div>
+
+      <ul>
+        <li>Rumus asli diubah otomatis dan ditampilkan sebagai rumus (perkiraan). Enter = selesai.</li>
+        <li>Rumus bertumpuk (pecahan besar, matriks) tetap berupa gambar dan terkunci.</li>
+        <li>Teks setelah bagian yang diubah di baris yang sama ikut bergeser.</li>
+        <li>Font memakai yang paling mirip di komputer ini; lebar dan posisi dicocokkan dengan PDF.</li>
+        <li>Ekspor PDF: teks yang kamu ubah ditulis ulang dengan font standar (Times/Helvetica/Courier) dan rumus menjadi gambar. Bagian lain tetap seperti PDF asli.</li>
+      </ul>
+    </div>
+  </aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const Z = 2;                                  // edit layer is built at 2x for crisp text
+let PAL = {}, doc = null, pageIdx = 0, selected = null, hidden = new Set();
+let mode = 'inspect', zoom = 1, comparing = false;
+const editCache = {};                         // "docId:page" -> /edit-data response
+const edits = {};                             // "docId:page" -> {itemId: source text}  (source = text with $latex$ inside; internal only)
+let layerState = null;                        // {docId, pageNo, items, lines}
+let activeSp = null;                          // item the toolbar acts on
+let activeChip = null;                        // formula currently open in the right-hand math editor
+let lastRange = null;                         // last caret position inside a page item
+let mfBusy = false;
+const pkey = n => `${doc.doc_id}:${n}`;
+
+fetch('/palette').then(r => r.json()).then(p => PAL = p);
+const col = l => PAL[l] || '#000000';
+const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+function showErr(m) { $('err').textContent = m; $('err').style.display = m ? 'block' : 'none'; }
+
+/* ---------- upload ---------- */
+let upSeq = 0;
+const postFile = async (url, file) => {
+  const fd = new FormData(); fd.append('file', file);
+  const r = await fetch(url, { method: 'POST', body: fd });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+};
+async function upload(file) {
+  if (!file) return;
+  const seq = ++upSeq;
+  showErr('');
+  try {
+    const next = await postFile('/preview', file);          // instant: page sizes only, the PDF shows right away
+    if (seq !== upSeq) return;
+    deactivateChip();
+    for (const k in editCache) delete editCache[k];
+    for (const k in edits) delete edits[k];
+    layerState = null; activeSp = null; lastRange = null; comparing = false; selected = null; hidden = new Set();
+    $('editlayer').innerHTML = ''; $('img').removeAttribute('src');
+    doc = next; pageIdx = 0;
+    $('drop').style.display = 'none'; $('wrap').style.display = 'inline-block';
+    ['copyjson', 'dljson'].forEach(i => $(i).disabled = false); $('exportpdf').disabled = true;
+    buildLabels(); render();
+    // The layout model runs in the background; blocks (Inspect) and formula detection (Edit) arrive when it is done.
+    if (next.analyzed) { doc.analyzed = true; $('exportpdf').disabled = false; }
+    $('spin').style.display = 'inline';
+    const mine = doc;
+    mine.ready = postFile('/analyze', file).then(full => {
+      if (seq !== upSeq) return false;
+      mine.pages = full.pages; mine.analyzed = true; $('exportpdf').disabled = false;
+      $('spin').style.display = 'none';
+      if (mode !== 'edit') { buildLabels(); render(); }     // in Edit mode the waiting renderEdit continues by itself
+      return true;
+    }).catch(e => {
+      if (seq === upSeq) { $('spin').style.display = 'none'; showErr('Gagal menganalisis: ' + e.message); }
+      return false;
+    });
+  } catch (e) { showErr('Gagal: ' + e.message); }
+  finally { $('file').value = ''; }   // allow re-picking the same file
+}
+
+const page = () => doc.pages[pageIdx];
+const visible = b => !hidden.has(b.label) && b.confidence >= +$('conf').value;
+
+/* ---------- sizing ---------- */
+function applyZoom() {
+  if (!doc) return;
+  const fit = Math.max(200, $('stage').clientWidth - 34);
+  $('wrap').style.width = Math.round(fit * zoom) + 'px';
+  $('zlabel').textContent = Math.round(zoom * 100) + '%';
+  fitLayer();
+}
+function fitLayer() {
+  const p = doc && page(); if (!p) return;
+  const k = $('wrap').clientWidth / (p.width * Z);
+  $('editlayer').style.transform = `scale(${k})`;
+}
+new ResizeObserver(fitLayer).observe($('wrap'));
+window.addEventListener('resize', applyZoom);
+$('zin').onclick = () => { zoom = Math.min(3, zoom * 1.15); applyZoom(); };
+$('zout').onclick = () => { zoom = Math.max(.4, zoom / 1.15); applyZoom(); };
+
+/* ---------- inspect mode ---------- */
+function buildLabels() {
+  const counts = {};
+  doc.pages.forEach(p => p.blocks.forEach(b => counts[b.label] = (counts[b.label] || 0) + 1));
+  $('labels').innerHTML = '';
+  Object.keys(counts).sort().forEach(l => {
+    const d = document.createElement('label'); d.className = 'lab';
+    d.innerHTML = `<input type="checkbox" checked><span class="sw" style="background:${col(l)}"></span>${l}<span class="n">${counts[l]}</span>`;
+    d.querySelector('input').onchange = e => { e.target.checked ? hidden.delete(l) : hidden.add(l); render(); };
+    $('labels').appendChild(d);
+  });
+}
+
+function render() {
+  if (!doc) return;
+  const p = page();
+  $('pageinfo').textContent = `Halaman ${p.page_no} / ${doc.pages.length} · ${doc.filename || ''}`;
+  $('prev').disabled = pageIdx === 0; $('next').disabled = pageIdx >= doc.pages.length - 1;
+  const isEdit = mode === 'edit';
+  $('inspectFilters').style.display = isEdit ? 'none' : '';
+  $('editOpts').style.display = isEdit ? '' : 'none';
+  $('inspectPanel').style.display = isEdit ? 'none' : 'flex';
+  $('editPanel').style.display = isEdit ? '' : 'none';
+  $('svg').style.display = isEdit ? 'none' : '';
+  $('editlayer').style.display = isEdit ? 'block' : 'none';
+  $('m-inspect').classList.toggle('on', !isEdit); $('m-edit').classList.toggle('on', isEdit);
+  applyZoom();
+  return isEdit ? renderEdit() : renderInspect();
+}
+
+function setImg(src) { if ($('img').getAttribute('src') !== src) $('img').src = src; }
+
+function renderInspect() {
+  const p = page();
+  setImg(`/documents/${doc.doc_id}/pages/${p.page_no}/image.png`);
+  $('svg').setAttribute('viewBox', `0 0 ${p.width} ${p.height}`);
+  const blocks = p.blocks.filter(visible);
+  $('svg').innerHTML = blocks.map(b => {
+    const r = b.bbox, c = col(b.label), on = b.id === selected;
+    return `<rect data-id="${b.id}" x="${r.l}" y="${r.t}" width="${r.r - r.l}" height="${r.b - r.t}"
+      fill="${c}" fill-opacity="${on ? .35 : .12}" stroke="${c}" stroke-width="${on ? 3 : 1.5}"/>`;
+  }).join('');
+  $('svg').querySelectorAll('rect').forEach(el => el.onclick = () => select(+el.dataset.id, true));
+  $('count').textContent = `(${blocks.length})`;
+  $('list').innerHTML = blocks.map(b => `
+    <div class="blk ${b.id === selected ? 'sel' : ''}" data-id="${b.id}" style="border-left-color:${col(b.label)}">
+      <div class="top"><span class="tag" style="background:${col(b.label)}">${b.label}</span>conf ${b.confidence.toFixed(2)}</div>
+      <div class="txt ${b.text ? '' : 'empty'}">${b.text ? esc(b.text) : '(tanpa teks — gambar/tabel tanpa lapisan teks)'}</div>
+    </div>`).join('');
+  $('list').querySelectorAll('.blk').forEach(el => el.onclick = () => select(+el.dataset.id, false));
+  if (doc.ready && !doc.analyzed) $('list').innerHTML = '<div class="blk"><div class="txt empty">Model layout sedang dimuat — kotak blok akan muncul otomatis. PDF sudah bisa dilihat.</div></div>';
+}
+
+function select(id, fromBox) {
+  selected = selected === id ? null : id; render();
+  const el = $('list').querySelector('.blk.sel');
+  if (el && fromBox) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+/* ---------- math helpers ---------- */
+const KFONTS = ['12px KaTeX_Main', 'italic 12px KaTeX_Main', 'bold 12px KaTeX_Main', 'bold italic 12px KaTeX_Main',
+  'italic 12px KaTeX_Math', 'bold italic 12px KaTeX_Math', '12px KaTeX_AMS', '12px KaTeX_Caligraphic', 'bold 12px KaTeX_Caligraphic',
+  '12px KaTeX_Size1', '12px KaTeX_Size2', '12px KaTeX_Size3', '12px KaTeX_Size4', '12px KaTeX_Script',
+  '12px KaTeX_Fraktur', '12px KaTeX_SansSerif', '12px KaTeX_Typewriter'];
+const katexFonts = Promise.all(KFONTS.map(f => document.fonts.load(f, 'ab1+'))).catch(() => {});
+
+/* Internal source syntax (never shown): plain text with $latex$ segments, "\$" = literal dollar. */
+function parseSrc(src) {
+  const parts = []; let buf = '', math = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === '\\' && src[i + 1] === '$') { buf += math ? '\\$' : '$'; i++; continue; }
+    if (c === '$') {
+      if (math) { parts.push({ t: 'math', v: buf }); math = false; }
+      else { if (buf) parts.push({ t: 'text', v: buf }); math = true; }
+      buf = ''; continue;
+    }
+    buf += c;
+  }
+  if (math) parts.push({ t: 'text', v: '$' + buf });      // unterminated $ -> literal
+  else if (buf) parts.push({ t: 'text', v: buf });
+  return parts;
+}
+
+/* MathLive latex -> something KaTeX understands */
+function toKatex(latex) {
+  return latex
+    .replace(/\\placeholder(\[[^\]]*\])?\{[^{}]*\}/g, '\\square')
+    .replace(/\\differentialD/g, '\\mathrm{d}').replace(/\\exponentialE/g, '\\mathrm{e}')
+    .replace(/\\imaginaryI/g, '\\mathrm{i}').replace(/\\capitalDifferentialD/g, '\\mathrm{D}');
+}
+function renderChip(chip) {
+  const latex = chip.dataset.latex || '';
+  chip.textContent = '';
+  chip.classList.toggle('empty', !latex.trim());
+  if (!latex.trim()) return;
+  try { katex.render(toKatex(latex), chip, { throwOnError: false, output: 'html', strict: 'ignore', errorColor: '#c0392b' }); }
+  catch (e) { chip.textContent = latex; }
+}
+function makeChip(latex) {
+  const c = document.createElement('span');
+  c.className = 'mchip'; c.contentEditable = 'false'; c.dataset.latex = latex;
+  renderChip(c);
+  return c;
+}
+const isChip = n => n && n.nodeType === 1 && n.classList.contains('mchip');
+
+function ensureGuards(ed) {                    // zero-width spaces let the caret stand next to a formula
+  for (const n of [...ed.childNodes]) {
+    if (!isChip(n)) continue;
+    if (!n.previousSibling || isChip(n.previousSibling)) ed.insertBefore(document.createTextNode('\u200b'), n);
+    if (!n.nextSibling) ed.appendChild(document.createTextNode('\u200b'));
+  }
+}
+function serialize(ed) {                       // DOM -> internal source string
+  let s = '';
+  for (const n of ed.childNodes) {
+    if (n.nodeType === 3) s += n.textContent.replace(/\u200b/g, '').replace(/\$/g, '\\$');
+    else if (isChip(n)) { const l = (n.dataset.latex || '').trim(); if (l) s += '$' + l.replace(/(?<!\\)\$/g, '\\$') + '$'; }
+    else if (n.nodeName !== 'BR') s += (n.textContent || '').replace(/\u200b/g, '').replace(/\$/g, '\\$');
+  }
+  return s;
+}
+const plain = ed => [...ed.childNodes].filter(n => !isChip(n)).map(n => n.textContent).join('').replace(/\u200b/g, '');
+
+/* ---------- edit mode: fonts ---------- */
+const bgUrl = (n, original) => `/documents/${doc.doc_id}/pages/${n}/edit-bg.png?scale=2${original ? '&original=true' : ''}`;
+const ctx = document.createElement('canvas').getContext('2d');
+
+const KNOWN = [  // PDF font name pattern -> CSS families installed on common systems
+  [/^times|^tiro|nimbusrom|^tms ?rmn/i, ['Times New Roman', 'Liberation Serif', 'Tinos', 'Times']],
+  [/^arial|^helvetica|nimbussan|^swiss/i, ['Arial', 'Helvetica', 'Liberation Sans', 'Arimo']],
+  [/^courier|^cour/i, ['Courier New', 'Liberation Mono', 'Cousine', 'Courier']],
+  [/^cm(r|bx|ti|sl|ss|tt|csc)\d/i, ['KaTeX_Main', 'Latin Modern Roman', 'CMU Serif', 'Times New Roman']],
+  [/^katex_main/i, ['KaTeX_Main', 'Times New Roman']],
+  [/^gillsans/i, ['Gill Sans MT', 'Gill Sans', 'Gill Sans Nova', 'Lato']],
+  [/^trajan/i, ['Trajan Pro', 'Trajan Pro 3', 'Cinzel', 'Times New Roman']],
+  [/^calibri/i, ['Calibri', 'Carlito']], [/^cambria/i, ['Cambria', 'Caladea']],
+  [/^verdana/i, ['Verdana', 'DejaVu Sans']], [/^tahoma/i, ['Tahoma']], [/^georgia/i, ['Georgia']],
+  [/^palatino|^bookantiqua|^bookman/i, ['Palatino Linotype', 'Book Antiqua', 'Palatino']],
+  [/^garamond/i, ['Garamond', 'EB Garamond']], [/^consolas/i, ['Consolas']],
+  [/^segoe/i, ['Segoe UI']], [/^trebuchet/i, ['Trebuchet MS']],
+];
+const STYLE_WORDS = /[-,_ ]?(bold|italic|oblique|roman|regular|medium|light|semibold|black|narrow|condensed|mt|ps|psmt|bd|it|ital)+$/i;
+
+function familyStack(s) {
+  const fams = [];
+  const base = s.font.replace(STYLE_WORDS, '').replace(STYLE_WORDS, '');
+  let known = false;
+  for (const [re, f] of KNOWN) if (re.test(s.font)) { fams.push(...f); known = true; break; }
+  const spaced = base.replace(/([a-z])([A-Z])/g, '$1 $2');   // GillSans -> Gill Sans
+  if (spaced && !known) fams.unshift(spaced);
+  const serifGuess = s.serif || /times|serif|roman|garamond|georgia|cambria|palatino|minion|trajan|^cm(r|bx|ti|sl)|katex/i.test(s.font);
+  fams.push(s.mono ? 'monospace' : serifGuess ? 'serif' : 'sans-serif');
+  return fams.map(f => /[ ]/.test(f) ? `"${f}"` : f).join(', ');
+}
+
+function measure(sp, text) {
+  ctx.font = `${sp.s.italic ? 'italic ' : ''}${sp.s.bold ? 'bold ' : ''}${sp.s.size * Z}px ${sp.family}`;
+  return ctx.measureText(text);
+}
+function widthOf(sp, text) {                    // width of a plain-text item, with its font-fit applied
+  return (measure(sp, text).width + sp.fitLs * [...text].length) * sp.fitSx;
+}
+
+/* ---------- edit mode: items ----------
+   item.el  = positioned box        (<div.item>)
+     .bl    = zero-size baseline marker
+     .ed    = the editable area       (<span.ed contenteditable>): plain text + formula chips */
+function makeItem(s, saved) {
+  const sp = { s, src: saved ?? s.text, family: familyStack(s), el: document.createElement('div'),
+               fitLs: 0, fitSx: 1, curSx: 1, w0: s.w * Z, curW: s.w * Z, mathy: false,
+               L: 0, baseOff: 0, px: s.x * Z, row: 0, rows: 1 };
+  const fs = s.size * Z;
+  const m0 = measure(sp, s.kind === 'math' ? 'x' : s.text.replace(/\\\$/g, '$'));
+  sp.A = m0.fontBoundingBoxAscent ?? fs * 0.9;
+  sp.D = m0.fontBoundingBoxDescent ?? fs * 0.25;
+  sp.L = sp.A + sp.D;                           // line pitch; replaced by the column's real pitch in analyzeLayout
+  if (s.kind === 'text') {
+    // fit the substitute font to the PDF's width: letter-spacing first, then a small horizontal stretch
+    const text = s.text.replace(/\\\$/g, '$'), mt = measure(sp, text), target = s.w * Z, n = Math.max(1, [...text].length);
+    sp.fitLs = Math.max(-0.04 * fs, Math.min(0.08 * fs, (target - mt.width) / n));
+    const got = mt.width + sp.fitLs * n;
+    sp.fitSx = got > 0 ? Math.max(0.5, Math.min(2, target / got)) : 1;
+    if (Math.abs(sp.fitSx - 1) < 0.004) sp.fitSx = 1;
+  }
+  sp.el.className = 'item';
+  sp.bl = document.createElement('span'); sp.bl.className = 'bl';
+  sp.ed = document.createElement('span'); sp.ed.className = 'ed';
+  sp.ed.contentEditable = 'true'; sp.ed.spellcheck = false;
+  sp.el.append(sp.bl, sp.ed);
+  const st = sp.el.style;
+  st.fontFamily = sp.family; st.fontSize = fs + 'px';
+  st.fontWeight = s.bold ? '700' : '400'; st.fontStyle = s.italic ? 'italic' : 'normal';
+  st.color = s.color; st.left = (s.x * Z) + 'px';
+  sp.el.dataset.id = s.id;
+  return sp;
+}
+
+/* Text-only items use the PDF font + width fit; items with formulas are placed by their measured baseline. */
+function applyMode(sp) {
+  const st = sp.el.style, s = sp.s;
+  sp.mathy = !!sp.ed.querySelector('.mchip');
+  if (!sp.mathy) {
+    st.lineHeight = sp.L + 'px'; st.letterSpacing = sp.fitLs + 'px';
+    st.transform = sp.fitSx !== 1 ? `scaleX(${sp.fitSx})` : '';
+    sp.baseOff = sp.A + (sp.L - (sp.A + sp.D)) / 2;   // baseline = half-leading + ascent below the top of the line box
+    sp.curSx = sp.fitSx;
+  } else {
+    st.lineHeight = sp.L + 'px'; st.letterSpacing = '0px'; st.transform = ''; sp.curSx = 1;
+    sp.baseOff = sp.bl.offsetTop;                  // the marker sits exactly on the text baseline
+  }
+}
+const measureWidth = sp => sp.mathy ? sp.el.offsetWidth * sp.curSx : widthOf(sp, plain(sp.ed));
+
+function paint(sp) {                            // build the DOM of an item from its source
+  const parts = parseSrc(sp.src), edited = sp.src !== sp.s.text;
+  sp.ed.textContent = '';
+  for (const p of parts) {
+    if (p.t === 'text') sp.ed.appendChild(document.createTextNode(p.v));
+    else if (p.v.trim()) sp.ed.appendChild(makeChip(p.v));
+  }
+  ensureGuards(sp.ed);
+  applyMode(sp);
+  if (!sp.mathy) { sp.curW = (edited || sp.s.kind === 'math') ? measureWidth(sp) : sp.w0; return; }
+  const nat = sp.el.offsetWidth;
+  if (!edited && nat > 0) {                     // untouched formula: stretch slightly to the PDF's width
+    const r = sp.w0 / nat;
+    if (r > 0.88 && r < 1.12 && Math.abs(r - 1) > 0.004) { sp.curSx = r; sp.el.style.transform = `scaleX(${r})`; }
+    sp.curW = sp.w0;
+  } else sp.curW = nat;
+}
+
+function commit(sp) {                           // the item's content changed: refresh source, size, neighbours
+  sp.src = serialize(sp.ed);
+  unwrap(sp);                                   // measure the natural (unwrapped) width
+  applyMode(sp);
+  sp.curW = measureWidth(sp);
+  reflowAll();
+  markEdited(sp.d, sp);
+}
+
+/* ---------- margins + Word-like reflow ----------
+   A "line" is one PDF text line (several items). Columns are detected from the lines' left/right edges.
+   Only lines you edited are re-flowed: items that no longer fit before the column's right margin move to a
+   new row below, an item longer than a row wraps inside itself, and every line below in the same column
+   shifts down by the extra rows (like Word). Untouched lines keep their exact PDF positions. */
+let wrapOn = true;
+
+function edgeOf(vals, right) {                  // the most common left/right edge (robust against stray lines)
+  // walk inwards from the outermost value; the first cluster (within 1.5pt of its outermost member) with >= 2 lines wins.
+  // A lone line sticking out is treated as an outlier. Ragged text only has a few lines at the true edge.
+  const s = [...vals].sort((a, b) => right ? b - a : a - b), groups = [];
+  for (const v of s) {
+    const g = groups[groups.length - 1];
+    if (g && Math.abs(v - g.first) <= 1.5) { g.n++; g.sum += v; } else groups.push({ n: 1, sum: v, first: v });
+  }
+  const pick = groups.find(g => g.n >= 2) || groups[0];
+  return pick.sum / pick.n;
+}
+const median = a => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
+
+function analyzeLayout(ls) {
+  const los = [];
+  for (const items of ls.lines.values()) {
+    const x0 = Math.min(...items.map(i => i.s.x)), x1 = Math.max(...items.map(i => i.s.x + i.s.w));
+    los.push({ items, x0, x1, w: x1 - x0, y: items[0].s.y, size: Math.max(...items.map(i => i.s.size)), col: null, pitch: 0, extra: 0 });
+  }
+  const W = ls.width, cand = los.filter(l => l.w >= W * 0.12), cols = [];
+  if (cand.length >= 3) {
+    const med = median(cand.map(l => l.w));
+    const narrow = cand.filter(l => l.w <= med * 1.7).sort((a, b) => a.x0 - b.x0);   // skip lines that span several columns
+    for (const l of narrow) {
+      const c = cols.find(c => Math.min(c.x1, l.x1) - Math.max(c.x0, l.x0) > 0.5 * l.w);
+      if (c) { c.x0 = Math.min(c.x0, l.x0); c.x1 = Math.max(c.x1, l.x1); c.seed.push(l); }
+      else cols.push({ x0: l.x0, x1: l.x1, seed: [l] });
+    }
+    if (cols.filter(c => c.seed.length >= 3).length <= 1)      // single column: the long lines define its edge
+      cols.splice(0, cols.length, { x0: Math.min(...cand.map(l => l.x0)), x1: Math.max(...cand.map(l => l.x1)), seed: cand });
+  }
+  ls.cols = cols.filter(c => c.seed.length >= 3);
+  for (const c of ls.cols) { c.left = edgeOf(c.seed.map(l => l.x0), false); c.right = edgeOf(c.seed.map(l => l.x1), true); c.lines = []; c.custom = false; }
+  for (const lo of los) {
+    let best = null, bo = 0;
+    for (const c of ls.cols) {
+      const o = Math.min(lo.x1, c.right + 6) - Math.max(lo.x0, c.left - 6);
+      if (o > bo && o >= 0.5 * lo.w) { bo = o; best = c; }
+    }
+    lo.col = best; if (best) best.lines.push(lo);
+  }
+  for (const c of ls.cols) {                    // line pitch of the column
+    const ys = c.lines.map(l => l.y).sort((a, b) => a - b), sz = median(c.lines.map(l => l.size)), d = [];
+    for (let i = 1; i < ys.length; i++) { const g = ys[i] - ys[i - 1]; if (g >= 0.9 * sz && g <= 2.2 * sz) d.push(g); }
+    c.pitch = (d.length ? median(d) : 1.2 * sz) * Z;
+    c.top = Math.min(...c.lines.map(l => l.y - l.size)); c.bottom = Math.max(...c.lines.map(l => l.y + 0.3 * l.size));
+  }
+  for (const lo of los) {
+    lo.pitch = lo.col ? Math.max(lo.col.pitch, lo.size * Z * 1.12) : lo.size * Z * 1.2;
+    for (const sp of lo.items) sp.L = lo.pitch;
+  }
+  for (const c of ls.cols) {                    // paragraphs: runs of lines that continue each other
+    const sorted = [...c.lines].sort((a, b) => a.y - b.y), pt = c.pitch / Z, tol = 0.12 * (c.right - c.left);
+    let run = [];
+    const flush = () => { if (run.length >= 2) for (const l of run) l.chain = run; run = []; };
+    for (const lo of sorted) {
+      const prev = run[run.length - 1];
+      const one = lo.items.every(i => i.s.kind === 'text');
+      const pl = prev && prev.items[prev.items.length - 1].s, cf = lo.items[0].s;
+      const joins = prev && one && Math.abs(prev.x0 - lo.x0) <= 3 && pl.font === cf.font &&
+        Math.abs(pl.size - cf.size) < 0.6 && pl.bold === cf.bold && pl.italic === cf.italic &&
+        lo.y - prev.y >= 0.7 * pt && lo.y - prev.y <= 1.6 * pt && prev.x1 >= c.right - tol;
+      if (!joins) flush();
+      if (one) run.push(lo); else run = [];
+    }
+    flush();
+  }
+  ls.pageRight = ls.cols.length ? Math.max(...ls.cols.map(c => c.right)) : Math.max(...los.map(l => l.x1));
+  ls.top = Math.min(...los.map(l => l.y - l.size * 0.9)); ls.bottom = Math.max(...los.map(l => l.y + l.size * 0.3));
+  ls.lineObjs = los;
+}
+
+function unwrap(sp) { sp.el.style.maxWidth = ''; sp.el.style.textIndent = ''; sp.el.classList.remove('wrapped'); sp.rows = 1; }
+
+function lineLimit(lo, ls) {
+  const c = lo.col;
+  return c && c.custom ? c.right * Z : Math.max((c ? c.right : ls.pageRight) * Z, lo.x1 * Z + 1);
+}
+
+/* rows used by a wrapped item and where its last row ends (layer px), read back from the browser's layout */
+function endInfo(sp, lr, k, P) {
+  const r = document.createRange(); r.selectNodeContents(sp.ed);
+  const rs = [...r.getClientRects()].filter(q => q.width > 0.5).sort((a, b) => a.top - b.top);
+  if (!rs.length) return { rows: 1, endX: sp.px + sp.curW };
+  let rows = 1, lastTop = rs[0].top, right = rs[0].right;
+  for (const q of rs.slice(1)) {
+    if (q.top - lastTop > P * k * 0.5) { rows++; lastTop = q.top; right = q.right; } else right = Math.max(right, q.right);
+  }
+  return { rows, endX: (right - lr.left) / k };
+}
+
+/* A paragraph = consecutive text lines (same font, same left edge, each full up to the margin).
+   Words that spill out of an edited line continue right after it on the same row and flow into the next line,
+   like in Word. A line that does not spill keeps its own row, so nothing moves needlessly. */
+function flowChain(chain, ls) {
+  const all = chain.flatMap(lo => lo.items);
+  if (!wrapOn || !all.some(sp => sp.src !== sp.s.text)) { chain.forEach(lo => flowLine(lo, ls)); return; }
+  const layer = $('editlayer'), lr = layer.getBoundingClientRect(), k = layer.offsetWidth ? lr.width / layer.offsetWidth : 1;
+  const P = chain[0].pitch, paraLeft = chain[0].x0 * Z;
+  let cur = 0, inl = null;                      // cur: next free row; inl: where the previous text ended while the paragraph continues
+  chain.forEach((lo, i) => {
+    const limit = lineLimit(lo, ls);
+    let row = inl ? inl.row : cur, end = inl ? inl.x : 0, moved = false;
+    lo.items.forEach((sp, j) => {
+      unwrap(sp);
+      const sx = sp.curSx;
+      let x, rowStart = false;
+      if (j === 0) {
+        if (inl) x = inl.x + widthOf(sp, ' '); else { x = sp.s.x * Z; rowStart = true; }
+      } else {
+        const pv = lo.items[j - 1].s;
+        x = end + (sp.s.x - (pv.x + pv.w)) * Z;
+      }
+      if (!rowStart) {                          // the first word (or a formula) must fit in what is left of the row
+        const need = sp.mathy ? sp.curW : widthOf(sp, plain(sp.ed).trimStart().split(' ')[0]);
+        if (x + need > limit + 0.5) { row++; x = paraLeft; moved = true; }
+      }
+      sp.row = row - i;
+      if (x + sp.curW <= limit + 0.5) { sp.px = x; end = x + sp.curW; return; }
+      moved = true;                             // does not fit on one row: wrap inside the item
+      const left = x > paraLeft + 0.5 ? paraLeft : x;
+      sp.px = left; sp.el.style.left = left + 'px';
+      sp.el.style.textIndent = x > left ? ((x - left) / sx) + 'px' : '';
+      sp.el.style.maxWidth = (Math.max(limit - left, sp.s.size * Z * 3) / sx) + 'px'; sp.el.classList.add('wrapped');
+      const e = endInfo(sp, lr, k, P);
+      sp.rows = e.rows; row += e.rows - 1; end = e.endX;
+    });
+    inl = (moved || inl) ? { row, x: end } : null;
+    cur = row + 1;
+  });
+  chain.forEach(lo => lo.extra = 0);
+  chain[chain.length - 1].extra = (cur - chain.length) * P;     // lines below the paragraph move by the rows it gained
+}
+
+function flowLine(lo, ls) {
+  const items = lo.items, P = lo.pitch;
+  const edited = wrapOn && items.some(sp => sp.src !== sp.s.text);
+  let shift = 0;
+  if (!edited) {                                // keep the PDF layout; only slide right neighbours of a resized item
+    for (const sp of items) { sp.px = sp.s.x * Z + shift; sp.row = 0; unwrap(sp); shift += sp.curW - sp.w0; }
+    lo.extra = 0; return;
+  }
+  const startX = items[0].s.x * Z, limit = lineLimit(lo, ls);
+  let base = null, curRow = 0, bottom = 0, forceNew = false;
+  for (const sp of items) {
+    const nat = sp.s.x * Z + shift;
+    let x;
+    if (!base) { base = { nat, x: startX }; x = startX; }
+    else if (forceNew) { curRow = bottom + 1; base = { nat, x: startX }; x = startX; }
+    else {
+      x = base.x + (nat - base.nat);
+      if (x + sp.curW > limit + 0.5) { curRow = bottom + 1; base = { nat, x: startX }; x = startX; }   // does not fit: next row
+    }
+    forceNew = false;
+    sp.px = x; sp.row = curRow; sp.rows = 1;
+    if (x + sp.curW > limit + 0.5) {            // longer than a whole row: wrap inside the item
+      const mw = Math.max(limit - x, sp.s.size * Z * 3);
+      sp.el.style.textIndent = ''; sp.el.style.maxWidth = (mw / sp.curSx) + 'px'; sp.el.classList.add('wrapped');
+      sp.rows = Math.max(2, Math.round(sp.el.offsetHeight / P));
+      forceNew = true;
+    } else unwrap(sp);
+    bottom = Math.max(bottom, curRow + sp.rows - 1);
+    shift += sp.curW - sp.w0;
+  }
+  lo.extra = bottom * P;
+}
+
+function reflowAll(ls = layerState) {
+  if (!ls || !ls.lineObjs) return;
+  const seen = new Set();
+  for (const lo of ls.lineObjs) {
+    if (!lo.chain) flowLine(lo, ls);
+    else if (!seen.has(lo.chain)) { seen.add(lo.chain); flowChain(lo.chain, ls); }
+  }
+  for (const lo of ls.lineObjs) {
+    let dy = 0;                                 // lines above in the same column that grew push this line down
+    if (lo.col) for (const o of lo.col.lines) if (o !== lo && o.y < lo.y - 0.4 * lo.size) dy += o.extra;
+    for (const sp of lo.items) {
+      sp.dy = dy;
+      sp.el.style.left = sp.px + 'px';
+      sp.el.style.top = (sp.s.y * Z + dy + sp.row * lo.pitch - sp.baseOff) + 'px';
+    }
+  }
+}
+
+/* margin guides */
+function buildGuides(ls) {
+  const layer = $('editlayer');
+  const mk = cls => { const g = document.createElement('div'); g.className = 'guide ' + cls; layer.appendChild(g); return g; };
+  for (const c of ls.cols) {
+    c.gl = mk('v'); c.gr = mk('v r');
+    const grip = document.createElement('div'); grip.className = 'grip'; grip.title = 'Seret untuk mengubah margin kanan';
+    c.gr.appendChild(grip);
+    grip.addEventListener('pointerdown', e => dragRight(e, c, ls));
+  }
+  ls.gt = mk('h'); ls.gb = mk('h');
+  placeGuides(ls);
+}
+function placeGuides(ls) {
+  for (const c of ls.cols) {
+    for (const [g, x] of [[c.gl, c.left], [c.gr, c.right]]) {
+      g.style.left = (x * Z) + 'px'; g.style.top = (c.top * Z) + 'px'; g.style.height = ((c.bottom - c.top) * Z) + 'px';
+    }
+  }
+  ls.gt.style.top = (ls.top * Z) + 'px'; ls.gb.style.top = (ls.bottom * Z) + 'px';
+}
+function dragRight(e, c, ls) {
+  e.preventDefault(); e.stopPropagation();
+  const grip = e.currentTarget, layer = $('editlayer');
+  grip.setPointerCapture(e.pointerId);
+  const move = ev => {
+    const r = layer.getBoundingClientRect(), k = r.width / layer.offsetWidth;
+    c.right = Math.max(c.left + 30, Math.min(ls.width, (ev.clientX - r.left) / k / Z));
+    c.custom = true; placeGuides(ls); reflowAll(ls);
+  };
+  const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); };
+  grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up);
+}
+
+function updateStats(d) {
+  const ed = d.spans.filter(s => s.editable).length;
+  $('st-edit').textContent = ed; $('st-lock').textContent = d.spans.length - ed;
+  $('st-chg').textContent = Object.keys(edits[pkey(d.pageNo)] || {}).length;
+}
+
+function markEdited(d, sp) {
+  const k = pkey(d.pageNo); edits[k] = edits[k] || {};
+  if (sp.src === sp.s.text) { delete edits[k][sp.s.id]; sp.el.classList.remove('edited'); }
+  else { edits[k][sp.s.id] = sp.src; sp.el.classList.add('edited'); }
+  updateStats(d);
+}
+
+async function renderEdit() {
+  const p = page(), n = p.page_no, did = doc.doc_id;
+  setImg(bgUrl(n, comparing));
+  $('editlayer').style.visibility = comparing ? 'hidden' : 'visible';
+  if (layerState && layerState.docId === did && layerState.pageNo === n) return;   // already built for this page
+  deactivateChip();
+  $('editlayer').innerHTML = ''; layerState = null; activeSp = null; lastRange = null; setMathbar(false);
+  $('editstatus').textContent = 'Memuat teks halaman…';
+  let d = editCache[pkey(n)];
+  if (!d && doc.ready && !doc.analyzed) {                    // formula boxes come from the layout model
+    $('editstatus').textContent = 'Menunggu model layout (PDF tetap bisa dilihat di Inspect)…';
+    if (!(await doc.ready)) { $('editstatus').textContent = ''; return; }
+    if (!doc || doc.doc_id !== did || mode !== 'edit') return;
+  }
+  if (!d) {
+    try {
+      const r = await fetch(`/documents/${did}/pages/${n}/edit-data`);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+      d = await r.json(); d.pageNo = n;
+      if (!doc || doc.doc_id !== did) return;
+      editCache[pkey(n)] = d;
+    } catch (e) { $('editstatus').textContent = ''; showErr('Gagal memuat teks: ' + e.message); return; }
+  }
+  await katexFonts;
+  if (mode !== 'edit' || !doc || doc.doc_id !== did || page().page_no !== n) return;   // user moved on while loading
+  const layer = $('editlayer');
+  layer.style.width = (d.width * Z) + 'px'; layer.style.height = (d.height * Z) + 'px';
+  const lines = new Map(), items = [], saved = edits[pkey(n)] || {};
+  for (const s of d.spans) {
+    if (!s.editable) continue;
+    const sp = makeItem(s, saved[s.id]);
+    layer.appendChild(sp.el);
+    if (!lines.has(s.line)) lines.set(s.line, []);
+    const line = lines.get(s.line); line.push(sp); items.push(sp);
+    sp.d = d; sp.line = line;
+    wire(sp);
+  }
+  fitLayer();
+  for (const line of lines.values()) line.sort((a, b) => a.s.x - b.s.x);
+  const ls = { docId: did, pageNo: n, items, lines, width: d.width };
+  analyzeLayout(ls);
+  for (const sp of items) { paint(sp); if (sp.src !== sp.s.text) sp.el.classList.add('edited'); }
+  buildGuides(ls);
+  layerState = ls;
+  reflowAll(ls);
+  updateStats(d);
+  $('editstatus').textContent = d.note || (items.length ? '' : 'Tidak ada teks yang bisa diedit di halaman ini.');
+  new Image().src = bgUrl(n, true);                      // preload the "original" view
+}
+
+function wire(sp) {
+  const ed = sp.ed;
+  ed.addEventListener('mousedown', e => {
+    const chip = e.target.closest && e.target.closest('.mchip');
+    if (chip) { e.preventDefault(); activateChip(sp, chip); }          // formula: edit it in the right-hand panel
+    else if (activeChip) deactivateChip();
+  });
+  ed.addEventListener('focus', () => { activeSp = sp; setMathbar(true); });
+  ed.addEventListener('input', () => {
+    if (activeChip && !ed.contains(activeChip)) deactivateChip();       // the formula was deleted with the keyboard
+    ensureGuards(ed); commit(sp);
+  });
+  ed.addEventListener('beforeinput', e => { if (e.inputType.startsWith('format')) e.preventDefault(); });
+  ed.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ed.blur(); } });
+  ed.addEventListener('drop', e => e.preventDefault());
+  ed.addEventListener('paste', e => {
+    e.preventDefault();
+    document.execCommand('insertText', false, (e.clipboardData.getData('text') || '').replace(/\s*\n\s*/g, ' '));
+  });
+}
+
+document.addEventListener('selectionchange', () => {   // remember where the caret was, for the toolbar
+  const s = getSelection(); if (!s.rangeCount) return;
+  const r = s.getRangeAt(0), host = r.startContainer.parentElement && r.startContainer.parentElement.closest('.ed');
+  if (host && $('editlayer').contains(host)) lastRange = r.cloneRange();
+});
+
+/* ---------- formula editor (MathLive, right-hand panel) ---------- */
+const mf = $('mf');
+window.addEventListener('mathlive-ready', setupMathfield);
+if (customElements.get('math-field')) setupMathfield();
+function setupMathfield() {
+  mf.mathVirtualKeyboardPolicy = 'manual';
+  mf.smartMode = false;
+  try { mf.menuItems = []; } catch (e) { /* older builds */ }
+  mf.readOnly = true;
+}
+mf.addEventListener('input', () => syncChip());
+mf.addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); deactivateChip(); }
+}, true);
+
+function activateChip(sp, chip) {
+  if (activeChip && activeChip !== chip) deactivateChip();
+  activeSp = sp; activeChip = chip; chip.classList.add('active');
+  mfBusy = true; mf.readOnly = false; mf.value = chip.dataset.latex || ''; mfBusy = false;
+  mf.classList.add('live'); setMathbar(true);
+  mf.focus();
+  try { mf.executeCommand('moveToMathfieldEnd'); } catch (e) { /* ignore */ }
+}
+function deactivateChip() {
+  if (!activeChip) return;
+  const chip = activeChip, sp = activeSp; activeChip = null;
+  chip.classList.remove('active');
+  const gone = !(chip.dataset.latex || '').trim();
+  if (gone) chip.remove();
+  mf.classList.remove('live');
+  mfBusy = true; mf.value = ''; mf.readOnly = true; mfBusy = false;
+  if (sp && sp.ed && sp.ed.isConnected) { ensureGuards(sp.ed); commit(sp); }
+}
+function syncChip() {                           // math-field -> chip on the page (live)
+  if (mfBusy || !activeChip) return;
+  activeChip.dataset.latex = mf.value;
+  renderChip(activeChip);
+  commit(activeSp);
+}
+
+/* ---------- toolbar (MathLive placeholders are "#?") ---------- */
+const MATH_BTNS = [
+  ['Struktur', [
+    ['x^{2}', '^{#?}'], ['x_{n}', '_{#?}'], ['\\frac{a}{b}', '\\frac{#?}{#?}'], ['\\sqrt{x}', '\\sqrt{#?}'], ['\\sqrt[n]{x}', '\\sqrt[#?]{#?}'],
+    ['\\sum', '\\sum_{#?}^{#?}'], ['\\prod', '\\prod_{#?}^{#?}'], ['\\int', '\\int_{#?}^{#?}'], ['\\lim', '\\lim_{#?\\to #?}'],
+    ['(\\,)', '\\left(#?\\right)'], ['\\bar{x}', '\\overline{#?}'], ['\\hat{x}', '\\hat{#?}'], ['\\vec{v}', '\\vec{#?}'],
+    ['\\mathrm{T}', '\\mathrm{#?}'], ['\\begin{smallmatrix}a&b\\\\c&d\\end{smallmatrix}', '\\begin{pmatrix}#?&#?\\\\#?&#?\\end{pmatrix}']]],
+  ['Operator', [
+    ['\\pm', '\\pm'], ['\\times', '\\times'], ['\\div', '\\div'], ['\\cdot', '\\cdot'], ['\\le', '\\le'], ['\\ge', '\\ge'],
+    ['\\ne', '\\ne'], ['\\approx', '\\approx'], ['\\infty', '\\infty'], ['\\to', '\\to'], ['\\Rightarrow', '\\Rightarrow'],
+    ['\\in', '\\in'], ['\\forall', '\\forall'], ['\\exists', '\\exists'], ['\\partial', '\\partial'], ['\\nabla', '\\nabla'],
+    ['\\propto', '\\propto'], ['\\cup', '\\cup'], ['\\cap', '\\cap'], ['\\ldots', '\\ldots']]],
+  ['Huruf Yunani', ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'theta', 'lambda', 'mu', 'pi', 'rho', 'sigma', 'tau', 'phi', 'chi', 'psi', 'omega',
+    'Delta', 'Sigma', 'Omega', 'Gamma', 'Theta', 'Lambda', 'Pi', 'Phi'].map(g => ['\\' + g, '\\' + g])],
+];
+(function buildMathbar() {
+  const bar = $('mathbar');
+  for (const [title, btns] of MATH_BTNS) {
+    const g = document.createElement('div'); g.className = 'grp'; g.title = title;
+    for (const [label, tpl] of btns) {
+      const b = document.createElement('button'); b.className = 'mb'; b.type = 'button'; b.title = tpl;
+      try { katex.render(label, b, { throwOnError: false, output: 'html', strict: 'ignore' }); } catch (e) { b.textContent = label; }
+      b.addEventListener('click', () => insertTex(tpl));
+      g.appendChild(b);
+    }
+    bar.appendChild(g);
+  }
+  bar.addEventListener('mousedown', e => e.preventDefault());   // keep focus where it is
+})();
+function setMathbar(on) { $('mathbar').classList.toggle('off', !on); }
+
+function insertTex(tpl) {
+  if (!activeChip) {                            // caret in plain text: put a new, empty formula at the caret
+    const sp = activeSp, r = lastRange;
+    if (!sp || !r || !sp.ed.contains(r.startContainer)) return;
+    const chip = makeChip('');
+    r.deleteContents(); r.insertNode(chip);
+    ensureGuards(sp.ed);
+    activateChip(sp, chip);
+  }
+  mf.insert(tpl, { insertionMode: 'replaceSelection', selectionMode: 'placeholder', format: 'latex', focus: true });
+  syncChip();                                   // in case insert() does not fire an input event
+}
+
+
+/* ---------- export: write the edits into a copy of the PDF ---------- */
+let katexCssP = null;
+function katexCss() {                           // katex.css with its fonts inlined, so a formula can be drawn into an <img>
+  return katexCssP ||= (async () => {
+    let css = await (await fetch('/static/katex/katex.min.css')).text();
+    const urls = [...new Set([...css.matchAll(/url\((fonts\/[^)]+\.woff2)\)/g)].map(m => m[1]))];
+    await Promise.all(urls.map(async u => {
+      const b = await (await fetch('/static/katex/' + u)).blob();
+      const d = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+      css = css.split(u).join(d);
+    }));
+    return css;
+  })();
+}
+async function rasterChip(chip, sp) {            // formula -> PNG (3x), at the chip's own layout size
+  const w = Math.ceil(chip.offsetWidth) + 2, h = Math.ceil(chip.offsetHeight) + 2, S = 3;
+  const css = await katexCss();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><style>${css}
+    .mchip{display:inline-block} .mchip .katex{font-size:1em;letter-spacing:normal}</style>
+    <foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml"
+      style="font-size:${sp.s.size * Z}px;color:${sp.s.color};line-height:normal;white-space:nowrap;padding:1px">
+      <span class="mchip">${chip.innerHTML}</span></div></foreignObject></svg>`;
+  const img = new Image();
+  await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('rumus gagal dirender')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
+  const c = document.createElement('canvas'); c.width = w * S; c.height = h * S;
+  const g = c.getContext('2d'); g.scale(S, S); g.drawImage(img, 0, 0);
+  return c.toDataURL('image/png');
+}
+
+/* Final geometry of one item as the browser laid it out: one run per visual row (PDF points, y = baseline). */
+async function snapshotItem(sp, lr, k) {
+  const cells = [], rg = document.createRange();
+  const walker = document.createTreeWalker(sp.ed, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walker.nextNode());) {
+    if (n.parentElement.closest('.mchip')) continue;
+    const t = n.textContent;
+    for (let i = 0; i < t.length; i++) {
+      if (t[i] === '\u200b') continue;
+      rg.setStart(n, i); rg.setEnd(n, i + 1);
+      const q = rg.getClientRects()[0];
+      if (q && q.height) cells.push({ ch: t[i], q });
+    }
+  }
+  const rows = [], tol = sp.s.size * Z * k * 0.4;
+  for (const c of cells) {
+    const last = rows[rows.length - 1];
+    if (last && Math.abs(last.top - c.q.top) < tol) last.cells.push(c); else rows.push({ top: c.q.top, cells: [c] });
+  }
+  const out = rows.map(r => {
+    const vis = r.cells.filter(c => c.ch.trim());
+    if (!vis.length) return null;
+    const x0 = vis[0].q.left, x1 = Math.max(...vis.map(c => c.q.right));
+    return { text: r.cells.map(c => c.ch).join(''), x: (x0 - lr.left) / k / Z, w: (x1 - x0) / k / Z,
+             y: ((r.top - lr.top) / k + sp.A) / Z };
+  }).filter(Boolean);
+  const chips = [];
+  for (const chip of sp.ed.querySelectorAll('.mchip:not(.empty)')) {
+    const q = chip.getBoundingClientRect();
+    chips.push({ x: (q.left - lr.left) / k / Z, y: (q.top - lr.top) / k / Z, w: q.width / k / Z, h: q.height / k / Z,
+                 png: await rasterChip(chip, sp) });
+  }
+  return { id: sp.s.id, rows: out, chips };
+}
+
+function itemChanged(sp) {                      // edited, or moved/wrapped by the reflow
+  return sp.src !== sp.s.text || sp.row !== 0 || Math.abs(sp.dy || 0) > 0.5 || Math.abs(sp.px - sp.s.x * Z) > 0.5
+    || sp.el.classList.contains('wrapped');
+}
+
+async function snapshotPage(ls) {
+  const layer = $('editlayer'), lr = layer.getBoundingClientRect(), k = layer.offsetWidth ? lr.width / layer.offsetWidth : 1;
+  const items = [];
+  for (const sp of ls.items) if (itemChanged(sp)) items.push(await snapshotItem(sp, lr, k));
+  return { page_no: ls.pageNo, items };
+}
+
+async function exportPdf() {
+  if (!doc) return;
+  deactivateChip();
+  const prefix = doc.doc_id + ':';
+  const nums = Object.keys(edits).filter(k => k.startsWith(prefix) && Object.keys(edits[k]).length).map(k => +k.slice(prefix.length)).sort((a, b) => a - b);
+  if (!nums.length) { showErr('Belum ada perubahan untuk diekspor.'); return; }
+  showErr('');
+  const btn = $('exportpdf'), label = btn.textContent, keep = { mode, pageIdx };
+  btn.disabled = true; btn.textContent = 'Mengekspor…';
+  try {
+    await katexFonts;
+    const pages = [];
+    for (const n of nums) {                     // each edited page is laid out again, then read back from the screen
+      mode = 'edit'; comparing = false; pageIdx = n - 1; layerState = null;
+      await render();
+      if (!layerState || layerState.pageNo !== n) throw new Error(`halaman ${n} gagal dimuat`);
+      pages.push(await snapshotPage(layerState));
+    }
+    const r = await fetch(`/documents/${doc.doc_id}/export`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pages }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = (doc.filename || 'dokumen.pdf').replace(/\.pdf$/i, '') + '-edit.pdf'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  } catch (e) { showErr('Gagal ekspor: ' + e.message); }
+  finally {
+    mode = keep.mode; pageIdx = keep.pageIdx; layerState = null; render();
+    btn.textContent = label; btn.disabled = false;
+  }
+}
+$('exportpdf').onclick = exportPdf;
+
+/* ---------- misc controls ---------- */
+$('resetpage').onclick = () => {
+  if (!doc) return; deactivateChip(); delete edits[pkey(page().page_no)]; layerState = null; render();
+};
+$('hl').onchange = e => $('editlayer').classList.toggle('hl', e.target.checked);
+$('markedit').onchange = e => $('editlayer').classList.toggle('markedit', e.target.checked);
+$('showguides').onchange = e => $('editlayer').classList.toggle('noguides', !e.target.checked);
+$('wrapon').onchange = e => { wrapOn = e.target.checked; reflowAll(); };
+const holdOn = () => { if (mode !== 'edit') return; comparing = true; renderEdit(); };
+const holdOff = () => { comparing = false; if (mode === 'edit') renderEdit(); };
+['mousedown', 'touchstart'].forEach(ev => $('holdorig').addEventListener(ev, holdOn));
+['mouseup', 'mouseleave', 'touchend', 'blur'].forEach(ev => $('holdorig').addEventListener(ev, holdOff));
+
+$('m-inspect').onclick = () => { deactivateChip(); mode = 'inspect'; render(); };
+$('m-edit').onclick = () => { mode = 'edit'; render(); };
+$('file').onchange = e => upload(e.target.files[0]);
+$('conf').oninput = () => { $('confv').textContent = (+$('conf').value).toFixed(2); render(); };
+const goto = i => { deactivateChip(); pageIdx = i; selected = null; layerState = null; render(); };
+$('prev').onclick = () => goto(pageIdx - 1);
+$('next').onclick = () => goto(pageIdx + 1);
+document.addEventListener('keydown', e => {
+  if (!doc || e.target.isContentEditable || e.target.tagName === 'INPUT' || e.target.tagName === 'MATH-FIELD') return;
+  if (e.key === 'ArrowLeft' && pageIdx > 0) $('prev').click();
+  if (e.key === 'ArrowRight' && pageIdx < doc.pages.length - 1) $('next').click();
+});
+$('copyjson').onclick = () => navigator.clipboard.writeText(JSON.stringify(page(), null, 2));
+$('dljson').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' }));
+  a.download = (doc.filename || 'layout') + '.json'; a.click();
+};
+['dragover', 'dragenter'].forEach(ev => document.body.addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => document.body.addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('over'); }));
+document.body.addEventListener('drop', e => upload(e.dataTransfer.files[0]));
+</script>
+</body>
+</html>
